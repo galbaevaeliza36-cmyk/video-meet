@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="author" content="Eliza Galbaeva">
+    <title>VideoMeet — Видеособеседования</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="header">
+        <div class="logo">
+            <span class="logo-icon">V</span>
+            <span>VideoMeet</span>
+        </div>
+
+        <div class="header-status">
+            <span class="status-dot"></span>
+            <span>Онлайн-встречи</span>
+        </div>
+    </header>
+
+    <main class="container">
+
+        <section class="welcome">
+            <p class="subtitle">VIDEO INTERVIEW PLATFORM</p>
+            <h1>Общайтесь <span>лицом к лицу</span></h1>
+            <p class="description">
+                Пространство для онлайн-собеседований,
+                встреч и общения один на один.
+            </p>
+        </section>
+
+        <section class="meeting">
+
+            <div class="meeting-header">
+                <div>
+                    <h2>Видеокомната</h2>
+                    <p id="connectionStatus">Вы ещё не подключены</p>
+                </div>
+
+                <div class="connection-indicator" id="connectionIndicator">
+                    <span></span>
+                    Ожидание
+                </div>
+            </div>
+
+            <div class="video-grid">
+
+                <div class="video-card">
+                    <video id="localVideo" autoplay playsinline muted></video>
+
+                    <div class="video-placeholder" id="localPlaceholder">
+                        <div class="avatar">Я</div>
+                        <p>Ваша камера</p>
+                    </div>
+
+                    <div class="video-label">
+                        Вы
+                    </div>
+                </div>
+
+                <div class="video-card">
+                    <video id="remoteVideo" autoplay playsinline></video>
+
+                    <div class="video-placeholder" id="remotePlaceholder">
+                        <div class="avatar remote-avatar">?</div>
+                        <p>Ожидание собеседника</p>
+                    </div>
+
+                    <div class="video-label">
+                        Собеседник
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="controls">
+
+                <button class="control-button" id="micButton" disabled>
+                    <span class="control-icon">🎤</span>
+                    <span id="micText">Микрофон</span>
+                </button>
+
+                <button class="control-button" id="cameraButton" disabled>
+                    <span class="control-icon">📹</span>
+                    <span id="cameraText">Камера</span>
+                </button>
+
+                <button class="control-button end-button" id="endButton" disabled>
+                    <span class="control-icon">📞</span>
+                    <span>Завершить</span>
+                </button>
+
+            </div>
+
+            <button class="join-button" id="joinButton">
+                Начать видеозвонок
+                <span>→</span>
+            </button>
+
+            <p class="notice" id="notice">
+                Для начала встречи разрешите доступ к камере и микрофону.
+            </p>
+
+        </section>
+
+        <section class="features">
+
+            <div class="feature-card">
+                <span>🎥</span>
+                <h3>Видео в реальном времени</h3>
+                <p>Общайтесь с собеседником через камеру.</p>
+            </div>
+
+            <div class="feature-card">
+                <span>🔒</span>
+                <h3>Прямое соединение</h3>
+                <p>Передача медиа через технологию WebRTC.</p>
+            </div>
+
+            <div class="feature-card">
+                <span>🌐</span>
+                <h3>Онлайн-доступ</h3>
+                <p>Подключайтесь из разных браузеров.</p>
+            </div>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>© 2026 VideoMeet. Created by Eliza Galbaeva.</p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
