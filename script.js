@@ -19,6 +19,12 @@ const connectionStatus = document.getElementById("connectionStatus");
 const connectionIndicator = document.getElementById("connectionIndicator");
 const notice = document.getElementById("notice");
 
+// Элементы записи
+
+const recordButton = document.getElementById("recordButton");
+const recordText = document.getElementById("recordText");
+const recordStatus = document.getElementById("recordStatus");
+
 
 
 
@@ -33,7 +39,12 @@ const configuration = {
     ]
 };
 
+
+
+
 let localStream = null;
+let remoteStream = null;
+
 let peerConnection = null;
 let socket = null;
 
@@ -47,6 +58,23 @@ let isInitiator = false;
 let isMicEnabled = true;
 let isCameraEnabled = true;
 
+
+// Переменные записи
+
+let mediaRecorder = null;
+let recordedChunks = [];
+
+let isRecording = false;
+let recordPending = false;
+
+let recordingCanvas = null;
+let recordingContext = null;
+
+let canvasStream = null;
+let audioContext = null;
+let audioDestination = null;
+
+let animationFrame = null;
 
 
 
@@ -97,9 +125,8 @@ async function startCall() {
 
         joinButton.disabled = true;
 
-        notice.textContent = "Запрашиваем доступ к камере и микрофону...";
-
-        // Получаем камеру и микрофон
+        notice.textContent =
+            "Запрашиваем доступ к камере и микрофону...";
 
         localStream = await navigator.mediaDevices.getUserMedia({
             video: true,
@@ -119,7 +146,7 @@ async function startCall() {
         cameraButton.disabled = false;
         endButton.disabled = false;
 
-        // Подключаемся к WebSocket
+        // Подключаемся к серверу
 
         updateStatus("Подключаемся к серверу...", "connecting");
 
@@ -129,13 +156,10 @@ async function startCall() {
 
             console.log("WebSocket connected");
 
-            notice.textContent = "Ожидаем подключения собеседника...";
+            notice.textContent =
+                "Ожидаем подключения собеседника...";
 
             updateStatus("Ожидание собеседника...", "waiting");
-
-            // Отправляем hello повторно.
-            // Это нужно, чтобы первый клиент не пропустил
-            // сообщение второго клиента.
 
             sendMessage({
                 type: "hello",
@@ -157,8 +181,6 @@ async function startCall() {
 
         };
 
-
-        // Получаем сообщения от второго пользователя
 
         socket.onmessage = async (event) => {
 
@@ -183,7 +205,8 @@ async function startCall() {
 
             console.error("WebSocket error:", error);
 
-            notice.textContent = "Ошибка подключения к серверу.";
+            notice.textContent =
+                "Ошибка подключения к серверу.";
 
             updateStatus("Ошибка сервера", "disconnected");
 
@@ -203,7 +226,7 @@ async function startCall() {
         console.error("Start call error:", error);
 
         notice.textContent =
-            "Не удалось получить доступ к камере или микрофону. Проверьте разрешения браузера.";
+            "Не удалось получить доступ к камере или микрофону.";
 
         joinButton.disabled = false;
 
@@ -216,19 +239,19 @@ async function startCall() {
 }
 
 
-
+// =====================================
+// 7. HANDLE WEBSOCKET MESSAGES
+// =====================================
 
 async function handleMessage(message) {
 
-    // Пользователь сообщил о подключении
+    // Подключение нового пользователя
 
     if (message.type === "hello") {
 
         if (!message.id || message.id === clientId) {
             return;
         }
-
-        // Если подключился новый собеседник
 
         if (remoteId && remoteId !== message.id) {
 
@@ -250,9 +273,8 @@ async function handleMessage(message) {
 
             updateStatus("Собеседник найден", "connecting");
 
-            notice.textContent = "Устанавливаем видеосоединение...";
-
-            // Только один пользователь создаёт Offer
+            notice.textContent =
+                "Устанавливаем видеосоединение...";
 
             if (isInitiator) {
 
@@ -263,6 +285,7 @@ async function handleMessage(message) {
         }
 
         return;
+
     }
 
 
@@ -319,7 +342,8 @@ async function handleMessage(message) {
 
         if (!peerConnection) return;
 
-        const candidate = new RTCIceCandidate(message.candidate);
+        const candidate =
+            new RTCIceCandidate(message.candidate);
 
         if (peerConnection.remoteDescription) {
 
@@ -340,11 +364,16 @@ async function handleMessage(message) {
 
         console.log("Peer left");
 
+        if (isRecording) {
+            stopRecording();
+        }
+
         resetPeerConnection();
 
         updateStatus("Собеседник отключился", "waiting");
 
-        notice.textContent = "Ожидаем нового собеседника...";
+        notice.textContent =
+            "Ожидаем нового собеседника...";
 
         if (socket && socket.readyState === WebSocket.OPEN) {
 
@@ -367,8 +396,66 @@ async function handleMessage(message) {
 
     }
 
-}
 
+
+
+    // Получаем запрос на запись
+
+    else if (message.type === "record-request") {
+
+        const accepted = confirm(
+            "Собеседник хочет записать видеозвонок.\n\n" +
+            "Запись будет содержать ваше видео и звук.\n\n" +
+            "Разрешить запись?"
+        );
+
+        sendMessage({
+            type: "record-response",
+            accepted: accepted
+        });
+
+        if (accepted) {
+
+            notice.textContent =
+                "Вы разрешили запись видеозвонка.";
+
+        } else {
+
+            notice.textContent =
+                "Вы отказались от записи.";
+
+        }
+
+    }
+
+
+    // Получаем ответ на запрос записи
+
+    else if (message.type === "record-response") {
+
+        recordPending = false;
+
+        if (message.accepted) {
+
+            notice.textContent =
+                "Собеседник разрешил запись.";
+
+            await startRecording();
+
+        } else {
+
+            notice.textContent =
+                "Собеседник отказался от записи.";
+
+            recordButton.disabled = false;
+
+            recordText.textContent = "Начать запись";
+
+        }
+
+    }
+
+}
 
 
 
@@ -380,7 +467,11 @@ function createPeerConnection() {
 
     pendingCandidates = [];
 
-    // Добавляем камеру и микрофон в соединение
+    // Создаём поток для видео собеседника
+
+    remoteStream = new MediaStream();
+
+    // Добавляем собственную камеру и микрофон
 
     localStream.getTracks().forEach(track => {
 
@@ -389,7 +480,7 @@ function createPeerConnection() {
     });
 
 
-    // Когда появляется ICE Candidate
+    // ICE Candidate
 
     peerConnection.onicecandidate = (event) => {
 
@@ -409,20 +500,24 @@ function createPeerConnection() {
 
     peerConnection.ontrack = (event) => {
 
-        if (event.streams && event.streams[0]) {
+        if (!remoteStream.getTracks().some(
+            track => track.id === event.track.id
+        )) {
 
-            remoteVideo.srcObject = event.streams[0];
-
-            remoteVideo.style.display = "block";
-
-            remotePlaceholder.style.display = "none";
+            remoteStream.addTrack(event.track);
 
         }
+
+        remoteVideo.srcObject = remoteStream;
+
+        remoteVideo.style.display = "block";
+
+        remotePlaceholder.style.display = "none";
 
     };
 
 
-    // Отслеживаем состояние соединения
+    // Состояние соединения
 
     peerConnection.onconnectionstatechange = () => {
 
@@ -435,7 +530,10 @@ function createPeerConnection() {
 
             updateStatus("Видеозвонок активен", "connected");
 
-            notice.textContent = "Вы успешно подключились к собеседнику!";
+            notice.textContent =
+                "Вы успешно подключились к собеседнику!";
+
+            recordButton.disabled = false;
 
         }
 
@@ -445,21 +543,27 @@ function createPeerConnection() {
 
             updateStatus("Соединение прервано", "disconnected");
 
+            recordButton.disabled = true;
+
         }
 
         else if (peerConnection.connectionState === "failed") {
 
-            updateStatus("Не удалось установить соединение", "disconnected");
+            updateStatus(
+                "Не удалось установить соединение",
+                "disconnected"
+            );
 
             notice.textContent =
-                "Соединение не удалось. Попробуйте подключиться снова.";
+                "Соединение не удалось. Попробуйте снова.";
+
+            recordButton.disabled = true;
 
         }
 
     };
 
 }
-
 
 
 
@@ -474,11 +578,8 @@ async function createOffer() {
         await peerConnection.setLocalDescription(offer);
 
         sendMessage({
-
             type: "offer",
-
             offer: offer
-
         });
 
         console.log("Offer sent");
@@ -491,10 +592,6 @@ async function createOffer() {
 
 }
 
-
-// =====================================
-// 9. PROCESS ICE CANDIDATES
-// =====================================
 
 async function processPendingCandidates() {
 
@@ -568,6 +665,470 @@ cameraButton.addEventListener("click", () => {
 
 
 
+recordButton.addEventListener("click", () => {
+
+    // Если запись уже идёт — останавливаем её
+
+    if (isRecording) {
+
+        stopRecording();
+
+        return;
+
+    }
+
+    if (recordPending) return;
+
+    if (!remoteId || !peerConnection ||
+        peerConnection.connectionState !== "connected") {
+
+        notice.textContent =
+            "Сначала подключите собеседника.";
+
+        return;
+
+    }
+
+    recordPending = true;
+
+    recordButton.disabled = true;
+
+    recordText.textContent = "Ожидание согласия...";
+
+    notice.textContent =
+        "Запрашиваем разрешение собеседника на запись.";
+
+    // Отправляем запрос второму участнику
+
+    sendMessage({
+        type: "record-request"
+    });
+
+});
+
+
+
+async function startRecording() {
+
+    try {
+
+        if (!localStream || !remoteStream) {
+
+            throw new Error("Видео участников недоступно.");
+
+        }
+
+        // Создаём Canvas
+
+        recordingCanvas = document.createElement("canvas");
+
+        recordingCanvas.width = 1280;
+        recordingCanvas.height = 720;
+
+        recordingContext = recordingCanvas.getContext("2d");
+
+        // Захватываем видео с Canvas
+
+        canvasStream = recordingCanvas.captureStream(30);
+
+
+
+        function drawFrame() {
+
+            const ctx = recordingContext;
+
+            // Фон
+
+            ctx.fillStyle = "#111827";
+
+            ctx.fillRect(0, 0, 1280, 720);
+
+            // Левое окно — собственная камера
+
+            drawVideo(
+                localVideo,
+                20,
+                20,
+                620,
+                680,
+                "Вы"
+            );
+
+            // Правое окно — собеседник
+
+            drawVideo(
+                remoteVideo,
+                640,
+                20,
+                620,
+                680,
+                "Собеседник"
+            );
+
+            animationFrame =
+                requestAnimationFrame(drawFrame);
+
+        }
+
+
+        function drawVideo(video, x, y, width, height, label) {
+
+            const ctx = recordingContext;
+
+            ctx.fillStyle = "#26324a";
+
+            ctx.fillRect(x, y, width, height);
+
+            if (
+                video &&
+                video.readyState >= 2 &&
+                video.videoWidth > 0
+            ) {
+
+                const videoRatio =
+                    video.videoWidth / video.videoHeight;
+
+                const boxRatio = width / height;
+
+                let drawWidth;
+                let drawHeight;
+
+                if (videoRatio > boxRatio) {
+
+                    drawWidth = width;
+
+                    drawHeight = width / videoRatio;
+
+                } else {
+
+                    drawHeight = height;
+
+                    drawWidth = height * videoRatio;
+
+                }
+
+                const drawX =
+                    x + (width - drawWidth) / 2;
+
+                const drawY =
+                    y + (height - drawHeight) / 2;
+
+                ctx.drawImage(
+                    video,
+                    drawX,
+                    drawY,
+                    drawWidth,
+                    drawHeight
+                );
+
+            } else {
+
+                ctx.fillStyle = "#ffffff";
+
+                ctx.font = "30px Arial";
+
+                ctx.textAlign = "center";
+
+                ctx.fillText(
+                    "Камера выключена",
+                    x + width / 2,
+                    y + height / 2
+                );
+
+            }
+
+            // Подпись участника
+
+            ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+
+            ctx.fillRect(
+                x + 10,
+                y + height - 50,
+                150,
+                35
+            );
+
+            ctx.fillStyle = "#ffffff";
+
+            ctx.font = "18px Arial";
+
+            ctx.textAlign = "left";
+
+            ctx.fillText(
+                label,
+                x + 20,
+                y + height - 27
+            );
+
+        }
+
+
+        drawFrame();
+
+
+
+        audioContext = new AudioContext();
+
+        audioDestination =
+            audioContext.createMediaStreamDestination();
+
+        // Звук первого участника
+
+        const localAudioTracks =
+            localStream.getAudioTracks();
+
+        if (localAudioTracks.length > 0) {
+
+            const localAudioStream =
+                new MediaStream(localAudioTracks);
+
+            const localAudioSource =
+                audioContext.createMediaStreamSource(
+                    localAudioStream
+                );
+
+            localAudioSource.connect(audioDestination);
+
+        }
+
+
+        // Звук второго участника
+
+        const remoteAudioTracks =
+            remoteStream.getAudioTracks();
+
+        if (remoteAudioTracks.length > 0) {
+
+            const remoteAudioStream =
+                new MediaStream(remoteAudioTracks);
+
+            const remoteAudioSource =
+                audioContext.createMediaStreamSource(
+                    remoteAudioStream
+                );
+
+            remoteAudioSource.connect(audioDestination);
+
+        }
+
+        await audioContext.resume();
+
+
+        const finalStream = new MediaStream([
+
+            ...canvasStream.getVideoTracks(),
+
+            ...audioDestination.stream.getAudioTracks()
+
+        ]);
+
+
+        // Проверяем поддерживаемый формат
+
+        let options = {};
+
+        if (
+            MediaRecorder.isTypeSupported(
+                "video/webm;codecs=vp9,opus"
+            )
+        ) {
+
+            options.mimeType =
+                "video/webm;codecs=vp9,opus";
+
+        }
+
+        else if (
+            MediaRecorder.isTypeSupported(
+                "video/webm;codecs=vp8,opus"
+            )
+        ) {
+
+            options.mimeType =
+                "video/webm;codecs=vp8,opus";
+
+        }
+
+
+        // Создаём MediaRecorder
+
+        mediaRecorder = new MediaRecorder(
+            finalStream,
+            options
+        );
+
+        recordedChunks = [];
+
+
+        mediaRecorder.ondataavailable = (event) => {
+
+            if (event.data && event.data.size > 0) {
+
+                recordedChunks.push(event.data);
+
+            }
+
+        };
+
+
+        // Сохранение записи
+
+        mediaRecorder.onstop = () => {
+
+            const blob = new Blob(recordedChunks, {
+                type: "video/webm"
+            });
+
+            if (blob.size > 0) {
+
+                const url = URL.createObjectURL(blob);
+
+                const link = document.createElement("a");
+
+                link.href = url;
+
+                link.download =
+                    `VideoMeet_${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+
+                document.body.appendChild(link);
+
+                link.click();
+
+                link.remove();
+
+                setTimeout(() => {
+                    URL.revokeObjectURL(url);
+                }, 10000);
+
+                notice.textContent =
+                    "Запись сохранена на ваш компьютер!";
+
+            }
+
+            cleanupRecording();
+
+        };
+
+
+        mediaRecorder.onerror = (event) => {
+
+            console.error("Recording error:", event.error);
+
+            notice.textContent =
+                "Ошибка во время записи.";
+
+            cleanupRecording();
+
+        };
+
+
+        // Начинаем запись
+
+        mediaRecorder.start(1000);
+
+        isRecording = true;
+
+        recordButton.disabled = false;
+
+        recordText.textContent = "Остановить запись";
+
+        recordStatus.style.display = "block";
+
+        notice.textContent =
+            "Идёт запись видеозвонка.";
+
+        console.log("Recording started");
+
+    } catch (error) {
+
+        console.error("Recording start error:", error);
+
+        notice.textContent =
+            "Не удалось начать запись: " + error.message;
+
+        cleanupRecording();
+
+    }
+
+}
+
+
+// =====================================
+// 15. STOP RECORDING
+// =====================================
+
+function stopRecording() {
+
+    if (!mediaRecorder || !isRecording) return;
+
+    isRecording = false;
+
+    recordText.textContent = "Сохраняем запись...";
+
+    recordButton.disabled = true;
+
+    recordStatus.style.display = "none";
+
+    notice.textContent =
+        "Подготавливаем видео для сохранения...";
+
+    mediaRecorder.stop();
+
+}
+
+
+
+function cleanupRecording() {
+
+    isRecording = false;
+
+    recordPending = false;
+
+    recordStatus.style.display = "none";
+
+    recordText.textContent = "Начать запись";
+
+    recordButton.disabled =
+        !peerConnection ||
+        peerConnection.connectionState !== "connected";
+
+    if (animationFrame) {
+
+        cancelAnimationFrame(animationFrame);
+
+        animationFrame = null;
+
+    }
+
+    if (canvasStream) {
+
+        canvasStream.getTracks().forEach(track => {
+            track.stop();
+        });
+
+        canvasStream = null;
+
+    }
+
+    if (audioContext) {
+
+        audioContext.close().catch(console.error);
+
+        audioContext = null;
+
+    }
+
+    recordingCanvas = null;
+    recordingContext = null;
+
+    audioDestination = null;
+
+    mediaRecorder = null;
+
+}
+
+
+
 
 function resetPeerConnection() {
 
@@ -585,6 +1146,8 @@ function resetPeerConnection() {
 
     remoteId = null;
 
+    remoteStream = null;
+
     pendingCandidates = [];
 
     isInitiator = false;
@@ -594,6 +1157,10 @@ function resetPeerConnection() {
     remoteVideo.style.display = "none";
 
     remotePlaceholder.style.display = "flex";
+
+    recordButton.disabled = true;
+
+    recordPending = false;
 
 }
 
@@ -627,7 +1194,15 @@ function stopLocalMedia() {
 
 function endCall() {
 
-    // Закрываем соединение WebRTC
+    // Если запись идёт, сначала сохраняем её
+
+    if (isRecording) {
+
+        stopRecording();
+
+    }
+
+    // Закрываем WebRTC
 
     resetPeerConnection();
 
@@ -650,28 +1225,37 @@ function endCall() {
     // Сбрасываем кнопки
 
     micButton.disabled = true;
+
     cameraButton.disabled = true;
+
     endButton.disabled = true;
 
+    recordButton.disabled = true;
+
     micButton.style.background = "#26324a";
+
     cameraButton.style.background = "#26324a";
 
     micText.textContent = "Микрофон";
+
     cameraText.textContent = "Камера";
 
+    recordText.textContent = "Начать запись";
+
     isMicEnabled = true;
+
     isCameraEnabled = true;
 
     joinButton.disabled = false;
 
     updateStatus("Вы отключились", "disconnected");
 
-    notice.textContent = "Вы завершили видеозвонок.";
+    notice.textContent =
+        "Вы завершили видеозвонок.";
 
     console.log("Call ended");
 
 }
-
 
 
 
@@ -683,6 +1267,14 @@ endButton.addEventListener("click", endCall);
 
 
 window.addEventListener("beforeunload", () => {
+
+    // При закрытии приложения останавливаем запись
+
+    if (isRecording) {
+
+        stopRecording();
+
+    }
 
     clearInterval(helloInterval);
 

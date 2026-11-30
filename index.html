@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,6 +9,7 @@
 
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
     <header class="header">
@@ -88,12 +90,19 @@
                     <span class="control-icon">📹</span>
                     <span id="cameraText">Камера</span>
                 </button>
+                <button class="control-button" id="recordButton" disabled>
+                    <span class="control-icon">🔴</span>
+                    <span id="recordText">Начать запись</span>
+                </button>
 
                 <button class="control-button end-button" id="endButton" disabled>
                     <span class="control-icon">📞</span>
                     <span>Завершить</span>
                 </button>
 
+            </div>
+            <div id="recordStatus" class="record-status" style="display: none;">
+                🔴 Идёт запись звонка
             </div>
 
             <button class="join-button" id="joinButton">
@@ -137,4 +146,5 @@
 
     <script src="script.js"></script>
 </body>
+
 </html>
