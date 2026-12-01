@@ -21,7 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -29,10 +28,16 @@ jobs:
       - name: Build Windows installer
         run: npm run dist
 
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoMeet-Windows-Installer
+          path: dist/*.exe
+          if-no-files-found: error
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: VideoMeet ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            dist/*.exe
+          files: dist/*.exe
